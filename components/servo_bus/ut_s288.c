@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// Unitree S288 / J288 on half-duplex TTL UART @ 6 Mbps.
+// Unitree S288 / J288 on half-duplex TTL UART @ 5 Mbps (ESP32-P4 UART max 5 Mbps).
 // No SyncRead/Write — each joint is a 20 B command → 26 B feedback round-trip.
 
 #include "ut_s288.h"
@@ -9,6 +9,7 @@
 
 #include "driver/gpio.h"
 #include "driver/uart.h"
+#include "esp_err.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -112,12 +113,18 @@ bool ut_s288_bus_init(void)
         .source_clk = UART_SCLK_DEFAULT,
     };
     ESP_ERROR_CHECK(uart_driver_install(CONFIG_MICRODUCK_SERVO_UART_NUM, 4096, 0, 0, NULL, 0));
-    ESP_ERROR_CHECK(uart_param_config(CONFIG_MICRODUCK_SERVO_UART_NUM, &cfg));
+    esp_err_t err = uart_param_config(CONFIG_MICRODUCK_SERVO_UART_NUM, &cfg);
+    if (err != ESP_OK) {
+        ESP_LOGE(kTag, "UART%d param config failed at %d baud (ESP32-P4 UART max 5 Mbps): %s",
+                 CONFIG_MICRODUCK_SERVO_UART_NUM, CONFIG_MICRODUCK_SERVO_UART_BAUD, esp_err_to_name(err));
+        uart_driver_delete(CONFIG_MICRODUCK_SERVO_UART_NUM);
+        return false;
+    }
     ESP_ERROR_CHECK(uart_set_pin(CONFIG_MICRODUCK_SERVO_UART_NUM, CONFIG_MICRODUCK_SERVO_TX_GPIO,
                                  CONFIG_MICRODUCK_SERVO_RX_GPIO, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
     memset(s_last_goal, 0, sizeof(s_last_goal));
     s_up = true;
-    ESP_LOGI(kTag, "Unitree S288 UART%d @ %d (fixed protocol 6 Mbps recommended)",
+    ESP_LOGI(kTag, "Unitree S288 UART%d @ %d (ESP32-P4 UART max 5 Mbps)",
              CONFIG_MICRODUCK_SERVO_UART_NUM, CONFIG_MICRODUCK_SERVO_UART_BAUD);
     return true;
 }

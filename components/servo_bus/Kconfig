@@ -10,7 +10,7 @@ menu "Microduck servo bus"
         depends on MICRODUCK_SERVO_ENABLE
         help
             Feetech HD1910/STS uses FT-SCS SyncRead/Write @ 1 Mbps.
-            Unitree S288 uses 20/26-byte CRC frames @ 6 Mbps (no SyncRead).
+            Unitree S288 uses 20/26-byte CRC frames @ 5 Mbps (ESP32-P4 UART max 5 Mbps; no SyncRead).
 
         config MICRODUCK_SERVO_BACKEND_FEETECH
             bool "Feetech 1910 (STS / HD1910M)"
@@ -28,10 +28,10 @@ menu "Microduck servo bus"
     config MICRODUCK_SERVO_UART_BAUD
         int "Baud rate"
         default 1000000 if MICRODUCK_SERVO_BACKEND_FEETECH
-        default 6000000 if MICRODUCK_SERVO_BACKEND_UNITREE_S288
+        default 5000000 if MICRODUCK_SERVO_BACKEND_UNITREE_S288
         depends on MICRODUCK_SERVO_ENABLE
         help
-            Feetech factory default 1 Mbps. Unitree S288 protocol is fixed at 6 Mbps.
+            Feetech factory default 1 Mbps. Unitree S288 defaults to 5 Mbps (ESP32-P4 UART max 5 Mbps).
 
     config MICRODUCK_SERVO_TX_GPIO
         int "UART TX GPIO"

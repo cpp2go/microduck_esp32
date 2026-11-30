@@ -52,7 +52,7 @@ Linux (microduck_rl)  训练 → ONNX → bake INT8（主机工具）
 
 连续读失败达阈值则真正 torque off。上电 SyncRead 成功时按 `seed_from_pose` 初始化 `last_action`。
 
-Feetech STS @ 1 Mbps（默认）；Unitree S288 @ 6 Mbps（逐 ID 请求–响应，见 [unitree-s288.md](unitree-s288.md)）。半双工可用 `DIR` GPIO。
+Feetech STS @ 1 Mbps（默认）；Unitree S288 @ 5 Mbps（ESP32-P4 UART 上限 5 Mbps，逐 ID 请求–响应，见 [unitree-s288.md](unitree-s288.md)）。半双工可用 `DIR` GPIO。
 
 ## SDIO + peer-data
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Unitree S288 bus — half-duplex TTL @ 6 Mbps (not Feetech FT-SCS).
+// Unitree S288 bus — half-duplex TTL @ 5 Mbps (ESP32-P4 UART max 5 Mbps; not Feetech FT-SCS).
 #pragma once
 
 #include <stdbool.h>

@@ -25,7 +25,7 @@ idf.py build flash monitor
 | 配置 | menuconfig |
 |------|------------|
 | IMU | ICM-42688 SPI（SCLK/MOSI/MISO/CS） |
-| 舵机 | menuconfig 选 Feetech（1 Mbps）或 Unitree S288（6 Mbps）；见 [docs/unitree-s288.md](docs/unitree-s288.md) |
+| 舵机 | menuconfig 选 Feetech（1 Mbps）或 Unitree S288（5 Mbps，ESP32-P4 UART 上限 5 Mbps）；见 [docs/unitree-s288.md](docs/unitree-s288.md) |
 | 动作 | `scatter` → `HOME + action × scale`（默认 0.9） |
 
 Shell：`servo stats` · `imu` · `sound …` · `vision …` · `tof status|inject` · `voice listen|inject|test`。
