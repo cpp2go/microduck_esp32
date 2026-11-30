@@ -38,6 +38,15 @@ echo "== Unitree S288 codec =="
     -o /tmp/microduck_ut_s288_codec_test
 /tmp/microduck_ut_s288_codec_test
 
+echo "== Unitree S288 SPI bitstream =="
+"$CXX" -std=c++20 -O2 -Wall -Wextra \
+    components/servo_bus/ut_s288_codec.c \
+    components/servo_bus/ut_s288_spi_bitstream.c \
+    host_test/ut_s288_spi_bitstream_test.cpp \
+    -I components/servo_bus/include \
+    -o /tmp/microduck_ut_s288_spi_bitstream_test
+/tmp/microduck_ut_s288_spi_bitstream_test
+
 echo "== ToF obstacle gate =="
 "$CXX" -std=c++20 -O2 -Wall -Wextra \
     components/tof/tof_obstacle.c \

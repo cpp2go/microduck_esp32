@@ -19,6 +19,24 @@ menu "Microduck servo bus"
             bool "Unitree S288 / J288"
     endchoice
 
+    choice MICRODUCK_SERVO_S288_TRANSPORT
+        prompt "Unitree S288 transport"
+        default MICRODUCK_SERVO_S288_TRANSPORT_SPI
+        depends on MICRODUCK_SERVO_ENABLE && MICRODUCK_SERVO_BACKEND_UNITREE_S288
+        help
+            SPI bitstream mode synthesizes a 6 Mbps 8N1 UART waveform with an
+            ESP32-P4 SPI master (working around the ESP32-P4 hardware UART
+            5 Mbps bitrate cap: SOC_UART_BITRATE_MAX = 5000000).
+            UART mode keeps the existing hardware UART driver, which cannot
+            exceed 5 Mbps on ESP32-P4.
+
+        config MICRODUCK_SERVO_S288_TRANSPORT_SPI
+            bool "SPI bitstream (default for S288 @ 6 Mbps)"
+
+        config MICRODUCK_SERVO_S288_TRANSPORT_UART
+            bool "Hardware UART (ESP32-P4 capped at 5 Mbps)"
+    endchoice
+
     config MICRODUCK_SERVO_UART_NUM
         int "UART port"
         range 0 2
@@ -32,6 +50,9 @@ menu "Microduck servo bus"
         depends on MICRODUCK_SERVO_ENABLE
         help
             Feetech factory default 1 Mbps. Unitree S288 protocol is fixed at 6 Mbps.
+            Note: ESP32-P4 hardware UART upper limit is 5 Mbps (SOC_UART_BITRATE_MAX
+            = 5000000), so hardware UART mode will fail above 5 Mbps on ESP32-P4.
+            Use SPI bitstream transport for 6 Mbps on ESP32-P4.
 
     config MICRODUCK_SERVO_TX_GPIO
         int "UART TX GPIO"
@@ -50,6 +71,107 @@ menu "Microduck servo bus"
         range -1 55
         default -1
         depends on MICRODUCK_SERVO_ENABLE
+
+    config MICRODUCK_SERVO_S288_SPI_HOST
+        int "S288 SPI host (1 = SPI2_HOST, 2 = SPI3_HOST)"
+        range 1 2
+        default 1
+        depends on MICRODUCK_SERVO_ENABLE && MICRODUCK_SERVO_BACKEND_UNITREE_S288 && MICRODUCK_SERVO_S288_TRANSPORT_SPI
+        help
+            ESP-IDF spi_host_device_t index: 1 = SPI2_HOST, 2 = SPI3_HOST.
+            SPI1_HOST (0) is reserved for flash/PSRAM. Default is 1 (SPI2_HOST)
+            to avoid colliding with the IMU default (host 2).
+
+    config MICRODUCK_SERVO_S288_SPI_MOSI_GPIO
+        int "S288 SPI MOSI GPIO (TX waveform out)"
+        range 0 55
+        default 20
+        depends on MICRODUCK_SERVO_ENABLE && MICRODUCK_SERVO_BACKEND_UNITREE_S288 && MICRODUCK_SERVO_S288_TRANSPORT_SPI
+        help
+            Drives the 6 Mbps 8N1 bitstream (via 74LVC1G125 A->Y recommended).
+
+    config MICRODUCK_SERVO_S288_SPI_MISO_GPIO
+        int "S288 SPI MISO GPIO (RX sample in)"
+        range 0 55
+        default 19
+        depends on MICRODUCK_SERVO_ENABLE && MICRODUCK_SERVO_BACKEND_UNITREE_S288 && MICRODUCK_SERVO_S288_TRANSPORT_SPI
+        help
+            Samples the 1-Wire signal line during and after transmission.
+
+    config MICRODUCK_SERVO_S288_SPI_SCLK_GPIO
+        int "S288 SPI SCLK GPIO (-1 = unused / not routed to external pin)"
+        range -1 55
+        default -1
+        depends on MICRODUCK_SERVO_ENABLE && MICRODUCK_SERVO_BACKEND_UNITREE_S288 && MICRODUCK_SERVO_S288_TRANSPORT_SPI
+        help
+            Optional SPI clock output for oscilloscope or logic-analyzer probing.
+            Leave at -1 to avoid consuming an extra GPIO.
+
+    config MICRODUCK_SERVO_S288_SPI_DIR_GPIO
+        int "S288 SPI TX direction GPIO (-1 = unused)"
+        range -1 55
+        default -1
+        depends on MICRODUCK_SERVO_ENABLE && MICRODUCK_SERVO_BACKEND_UNITREE_S288 && MICRODUCK_SERVO_S288_TRANSPORT_SPI
+        help
+            Optional tri-state buffer enable pin (e.g. 74LVC1G125 /OE).
+            Set to -1 if no direction-control GPIO is wired.
+
+    config MICRODUCK_SERVO_S288_SPI_DIR_ACTIVE_LOW
+        bool "S288 SPI direction GPIO is active-low (e.g. 74LVC1G125 /OE)"
+        default y
+        depends on MICRODUCK_SERVO_ENABLE && MICRODUCK_SERVO_BACKEND_UNITREE_S288 && MICRODUCK_SERVO_S288_TRANSPORT_SPI
+        help
+            When enabled (default), driving the direction GPIO LOW enables TX
+            and driving it HIGH puts the buffer output into Hi-Z for RX
+            (matching 74LVC1G125 /OE). Disable for active-high TX enable.
+
+    choice MICRODUCK_SERVO_S288_SPI_OVERSAMPLE_CHOICE
+        prompt "S288 SPI oversampling factor"
+        default MICRODUCK_SERVO_S288_SPI_OVERSAMPLE_4
+        depends on MICRODUCK_SERVO_ENABLE && MICRODUCK_SERVO_BACKEND_UNITREE_S288 && MICRODUCK_SERVO_S288_TRANSPORT_SPI
+        help
+            SPI clock = baud * oversample. At 6 Mbps:
+              1x =  6 MHz
+              2x = 12 MHz
+              4x = 24 MHz (default; fits GPIO Matrix <= 40 MHz)
+              8x = 48 MHz (exceeds GPIO Matrix 40 MHz cap; requires SPI2 IOMUX
+                           pins; within ESP32-P4 80 MHz GP-SPI2 IOMUX limit)
+            Runtime init validates that baud * oversample does not exceed
+            ESP32-P4 SPI limits.
+
+        config MICRODUCK_SERVO_S288_SPI_OVERSAMPLE_1
+            bool "1x (6 MHz @ 6 Mbps)"
+
+        config MICRODUCK_SERVO_S288_SPI_OVERSAMPLE_2
+            bool "2x (12 MHz @ 6 Mbps)"
+
+        config MICRODUCK_SERVO_S288_SPI_OVERSAMPLE_4
+            bool "4x (24 MHz @ 6 Mbps, default)"
+
+        config MICRODUCK_SERVO_S288_SPI_OVERSAMPLE_8
+            bool "8x (48 MHz @ 6 Mbps, requires SPI IOMUX pins)"
+    endchoice
+
+    config MICRODUCK_SERVO_S288_SPI_OVERSAMPLE
+        int
+        default 1 if MICRODUCK_SERVO_S288_SPI_OVERSAMPLE_1
+        default 2 if MICRODUCK_SERVO_S288_SPI_OVERSAMPLE_2
+        default 4 if MICRODUCK_SERVO_S288_SPI_OVERSAMPLE_4
+        default 8 if MICRODUCK_SERVO_S288_SPI_OVERSAMPLE_8
+        depends on MICRODUCK_SERVO_ENABLE && MICRODUCK_SERVO_BACKEND_UNITREE_S288 && MICRODUCK_SERVO_S288_TRANSPORT_SPI
+
+    config MICRODUCK_SERVO_S288_SPI_RX_WINDOW_US
+        int "S288 SPI RX capture window (us, estimated default)"
+        range 60 4000
+        default 500
+        depends on MICRODUCK_SERVO_ENABLE && MICRODUCK_SERVO_BACKEND_UNITREE_S288 && MICRODUCK_SERVO_S288_TRANSPORT_SPI
+        help
+            Duration in microseconds to keep clocking SPI after TX while
+            sampling MISO for the 26-byte feedback frame (~43.3 us wire time
+            at 6 Mbps plus servo turnaround delay).
+            IMPORTANT: This repository has no datasheet or hardware-measured
+            data for Unitree S288 response latency; the 500 us default is only
+            an estimate and must be tuned on real hardware.
 
     config MICRODUCK_SERVO_POSITION_KP
         int "Feetech Position P gain (Temporary KP @50 / P_Coeff @21)"
