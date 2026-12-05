@@ -1103,20 +1103,8 @@ extern "C" void app_main(void) {
                             CmdPolicy});
     g_shell.RegisterCommand({"imu", "ICM-42688 SPI; optional 200 Hz fast task",
                             "[fast [off]|stats]", CmdImu});
-    g_shell.RegisterCommand({"servo",  "Servo bus (Feetech/S288"
-#if CONFIG_MICRODUCK_F405_GATEWAY_ENABLE
-                                                       "/F405"
-#endif
-                                                       "): stats, torque"
-#if CONFIG_MICRODUCK_F405_GATEWAY_ENABLE
-                                                       ", f405"
-#endif
-                            ,
-                            "<stats|on|off"
-#if CONFIG_MICRODUCK_F405_GATEWAY_ENABLE
-                            "|f405"
-#endif
-                            ">", CmdServoDispatch});
+    g_shell.RegisterCommand({"servo",  "Servo bus / optional F405 gateway",
+                            "<stats|on|off|f405>", CmdServoDispatch});
     g_shell.RegisterCommand({"sound",  "ES8311 play tags / PCM bank; mic record/level",
                             "<list|tag|record [ms]|level [ms]>", CmdSound});
     g_shell.RegisterCommand({"vision", "Frame bus: status, synthetic grab, detect stub",
