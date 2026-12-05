@@ -54,6 +54,8 @@ Linux (microduck_rl)  训练 → ONNX → bake INT8（主机工具）
 
 Feetech STS @ 1 Mbps（默认）；Unitree S288 @ 6 Mbps（逐 ID 请求–响应，见 [unitree-s288.md](unitree-s288.md)）。半双工可用 `DIR` GPIO。
 
+可选：**STM32F405 串口网关**（`components/f405_gateway`）— P4 经 UART 发关节目标、收 IMU/测距/关节反馈；S288 与传感器挂在 F405。见 [f405-gateway.md](f405-gateway.md)。
+
 ## SDIO + peer-data
 
 | 方向 | 机制 | 载荷 |
