@@ -32,6 +32,7 @@
 - 半双工 TTL；6 Mbps 需板级 UART 支持（ESP32-P4 一般可用）。
 - 将 15 个关节按本仓 slot 顺序设为 ID **0..14**（左腿 → 头/嘴 → 右腿，与 `MICRODUCK_S288_JOINT_IDS` 一致）。
 - 飞特 alpha ID 表（20/21/…）**不能**直接用于 S288。
+- PC 经 CH347 台架调试：见 [unitree-s288-pc-tool.md](unitree-s288-pc-tool.md)（开漏回显需丢弃；**未在真实硬件验证**）。
 
 ## 控制环
 
