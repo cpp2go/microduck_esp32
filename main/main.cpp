@@ -30,6 +30,7 @@
 
 #include "cmd_bus.h"
 #include "cmd_link.h"
+#include "f405_gateway.h"
 #include "servo_bus.h"
 #include "duck_policy.hpp"
 #include "emotion.h"
@@ -148,6 +149,14 @@ safety_state_t g_safety;
 loop_validate_t g_loop_val;
 std::atomic<bool> g_limp{false};
 
+#if CONFIG_MICRODUCK_F405_GATEWAY_ENABLE
+static void OnF405UplinkTimeout(void *) {
+    ESP_LOGW(kTag, "F405 uplink timeout — safe-stop + limp");
+    (void)f405_gateway_send_safe_stop();
+    g_limp.store(true);
+}
+#endif
+
 /// Core-1 task: IMU + servo feedback -> 61D obs -> skills net -> policy -> goals @ 50 Hz.
 void PolicyTask(void *) {
     float obs[duck::kMaxHidden] = {0};
@@ -158,7 +167,17 @@ void PolicyTask(void *) {
     while (g_loop.running.load(std::memory_order_relaxed)) {
         int64_t t0 = esp_timer_get_time();
         float gyro[3], grav[3];
-        if (imu::FastTaskRunning()) {
+#if CONFIG_MICRODUCK_F405_GATEWAY_ENABLE && CONFIG_MICRODUCK_F405_USE_IN_LOOP
+        const bool use_f405 = f405_gateway_ready();
+        if (use_f405) {
+            f405_gateway_poll_rx();
+        }
+#else
+        const bool use_f405 = false;
+#endif
+        if (use_f405 && f405_gateway_copy_imu(gyro, grav)) {
+            /* IMU from F405 uplink 0x81 */
+        } else if (imu::FastTaskRunning()) {
             imu::Snapshot(gyro, grav);
         } else {
             imu::Poll();
@@ -186,8 +205,12 @@ void PolicyTask(void *) {
             g_limp.store(false);
         }
 
-        (void)servo_bus_poll(nullptr);
-        servo_bus_write_obs_proprio(obs);
+        if (use_f405) {
+            f405_gateway_write_obs_proprio(obs);
+        } else {
+            (void)servo_bus_poll(nullptr);
+            servo_bus_write_obs_proprio(obs);
+        }
         float act[duck::kMaxHidden];
         cmd_bus_apply_to_obs(obs);
 
@@ -243,7 +266,14 @@ void PolicyTask(void *) {
         }
         (void)safety_clamp_targets(published, MICRODUCK_ACT_DIM);
         microduck_policy_set_actions(published);
-        (void)servo_bus_write_goals_rel(published);
+        if (use_f405) {
+            (void)f405_gateway_send_goals_rel(published);
+            if (f405_gateway_uplink_stale() && g_limp.load()) {
+                (void)f405_gateway_send_safe_stop();
+            }
+        } else {
+            (void)servo_bus_write_goals_rel(published);
+        }
         int64_t dt = esp_timer_get_time() - t0;
         loop_validate_record(&g_loop_val, dt);
         (void)window_ticks;
@@ -439,16 +469,42 @@ int CmdServo(int argc, char **argv) {
     const char *sub = (argc > 1) ? argv[1] : "stats";
     if (strcmp(sub, "off") == 0) {
         servo_bus_torque_enable(false);
+#if CONFIG_MICRODUCK_F405_GATEWAY_ENABLE
+        (void)f405_gateway_send_safe_stop();
+#endif
         return 0;
     }
     if (strcmp(sub, "on") == 0) {
         servo_bus_torque_enable(true);
         return 0;
     }
+#if CONFIG_MICRODUCK_F405_GATEWAY_ENABLE
+    if (strcmp(sub, "f405") == 0) {
+        printf("f405 ready=%d stale=%d tx=%" PRIu32 " rx_ok=%" PRIu32 " timeout=%" PRIu32 "\n",
+               f405_gateway_ready() ? 1 : 0, f405_gateway_uplink_stale() ? 1 : 0,
+               f405_gateway_tx_count(), f405_gateway_rx_ok(), f405_gateway_timeout_count());
+        if (f405_gateway_has_status()) {
+            f405_status_t st;
+            f405_gateway_get_status(&st);
+            printf("ts_ms=%" PRIu32 " range_mm=%u gyro=%.3f %.3f %.3f\n", st.ts_ms,
+                   (unsigned)st.range_mm, (double)st.gx_rad_s, (double)st.gy_rad_s,
+                   (double)st.gz_rad_s);
+        }
+        return 0;
+    }
+#endif
     servo_state_t st;
-    servo_bus_get_state(&st);
-    printf("torque %s, reads ok=%" PRIu32 " fail=%" PRIu32 "\n",
-           st.torque_enabled ? "ON" : "OFF", st.read_ok, st.read_fail);
+#if CONFIG_MICRODUCK_F405_GATEWAY_ENABLE && CONFIG_MICRODUCK_F405_USE_IN_LOOP
+    if (f405_gateway_ready() && f405_gateway_fill_servo_state(&st)) {
+        printf("source f405, torque %s, reads ok=%" PRIu32 " fail=%" PRIu32 "\n",
+               st.torque_enabled ? "ON" : "OFF", st.read_ok, st.read_fail);
+    } else
+#endif
+    {
+        servo_bus_get_state(&st);
+        printf("torque %s, reads ok=%" PRIu32 " fail=%" PRIu32 "\n",
+               st.torque_enabled ? "ON" : "OFF", st.read_ok, st.read_fail);
+    }
     printf("joint pos_rel (15 phys, mouth@9):");
     for (int i = 0; i < MICRODUCK_NUM_JOINTS; ++i) {
         printf(" %+.2f", st.pos_rel[i]);
@@ -459,7 +515,11 @@ int CmdServo(int argc, char **argv) {
 
 int CmdServoDispatch(int argc, char **argv) {
     if (argc < 2) {
-        printf("usage: servo <stats|on|off>\n");
+        printf("usage: servo <stats|on|off"
+#if CONFIG_MICRODUCK_F405_GATEWAY_ENABLE
+               "|f405"
+#endif
+               ">\n");
         return 1;
     }
     return CmdServo(argc, argv);
@@ -961,6 +1021,15 @@ extern "C" void app_main(void) {
         ESP_LOGW(kTag, "IMU offline — loop observations stay synthetic");
     }
 
+#if CONFIG_MICRODUCK_F405_GATEWAY_ENABLE
+    if (f405_gateway_init()) {
+        f405_gateway_set_timeout_hook(OnF405UplinkTimeout, nullptr);
+        ESP_LOGI(kTag, "F405 UART gateway online — S288/IMU/range via F405");
+    } else {
+        ESP_LOGW(kTag, "F405 UART gateway init failed");
+    }
+#endif
+
     if (servo_bus_init()) {
         ESP_LOGI(kTag, "servo bus online — closed-loop 50 Hz control");
     } else {
@@ -1034,8 +1103,8 @@ extern "C" void app_main(void) {
                             CmdPolicy});
     g_shell.RegisterCommand({"imu", "ICM-42688 SPI; optional 200 Hz fast task",
                             "[fast [off]|stats]", CmdImu});
-    g_shell.RegisterCommand({"servo",  "Servo bus (Feetech/S288): stats, torque off/on",
-                            "<stats|on|off>", CmdServoDispatch});
+    g_shell.RegisterCommand({"servo",  "Servo bus / optional F405 gateway",
+                            "<stats|on|off|f405>", CmdServoDispatch});
     g_shell.RegisterCommand({"sound",  "ES8311 play tags / PCM bank; mic record/level",
                             "<list|tag|record [ms]|level [ms]>", CmdSound});
     g_shell.RegisterCommand({"vision", "Frame bus: status, synthetic grab, detect stub",

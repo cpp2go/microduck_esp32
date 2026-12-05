@@ -38,6 +38,15 @@ echo "== Unitree S288 codec =="
     -o /tmp/microduck_ut_s288_codec_test
 /tmp/microduck_ut_s288_codec_test
 
+echo "== F405 gateway proto =="
+"$CXX" -std=c++20 -O2 -Wall -Wextra \
+    components/f405_gateway/src/f405_proto.c \
+    host_test/f405_proto_test.cpp \
+    -I components/f405_gateway/include \
+    -I common/include \
+    -o /tmp/microduck_f405_proto_test
+/tmp/microduck_f405_proto_test
+
 echo "== ToF obstacle gate =="
 "$CXX" -std=c++20 -O2 -Wall -Wextra \
     components/tof/tof_obstacle.c \

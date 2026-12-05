@@ -1,0 +1,76 @@
+menu "Microduck F405 UART gateway"
+
+    config MICRODUCK_F405_GATEWAY_ENABLE
+        bool "ESP32-P4 ↔ STM32F405 serial gateway"
+        default n
+        help
+            When enabled, the 50 Hz loop can send joint targets (cmd 0x01) and
+            ingest status (cmd 0x81: IMU + range + 15 joints) over UART to the
+            F405 gateway. Prefer this over driving S288 / ICM / VL53 from P4.
+            Do not share the same UART with the local servo bus.
+
+    config MICRODUCK_F405_UART_NUM
+        int "UART port"
+        range 0 4
+        default 1
+        depends on MICRODUCK_F405_GATEWAY_ENABLE
+        help
+            Cross-wire to F405 USART2 (PA2 TX / PA3 RX). Avoid UART used by
+            local servo bus or C5 command-link bench UART.
+
+    config MICRODUCK_F405_UART_BAUD
+        int "Baud rate"
+        default 115200
+        depends on MICRODUCK_F405_GATEWAY_ENABLE
+        help
+            Start at 115200; target 921600 once the link is stable.
+
+    config MICRODUCK_F405_UART_TX_GPIO
+        int "UART TX GPIO (P4 TX → F405 RX/PA3)"
+        range 0 55
+        default 17
+        depends on MICRODUCK_F405_GATEWAY_ENABLE
+
+    config MICRODUCK_F405_UART_RX_GPIO
+        int "UART RX GPIO (P4 RX ← F405 TX/PA2)"
+        range 0 55
+        default 18
+        depends on MICRODUCK_F405_GATEWAY_ENABLE
+
+    config MICRODUCK_F405_UPLINK_TIMEOUT_MS
+        int "Uplink timeout (ms) before safety hook"
+        range 20 200
+        default 40
+        depends on MICRODUCK_F405_GATEWAY_ENABLE
+        help
+            Matches F405 side: no new downlink within 40 ms → safe stop.
+            P4 mirrors with a hook when uplink is stale this long.
+
+    config MICRODUCK_F405_ACTION_SCALE_MILLI
+        int "Action scale × 1000 (robotd default 0.9 = 900)"
+        default 900
+        depends on MICRODUCK_F405_GATEWAY_ENABLE
+
+    config MICRODUCK_F405_KP_CENTI
+        int "Default joint Kp × 100 (downlink u16 scale)"
+        default 1000
+        depends on MICRODUCK_F405_GATEWAY_ENABLE
+        help
+            1000 → Kp 10.00 packed as u16 ×100.
+
+    config MICRODUCK_F405_KD_CENTI
+        int "Default joint Kd × 100"
+        default 100
+        depends on MICRODUCK_F405_GATEWAY_ENABLE
+        help
+            100 → Kd 1.00 packed as u16 ×100.
+
+    config MICRODUCK_F405_USE_IN_LOOP
+        bool "Prefer F405 gateway in the 50 Hz policy loop"
+        default y
+        depends on MICRODUCK_F405_GATEWAY_ENABLE
+        help
+            When set, PolicyTask uses gateway IMU/joints/send instead of the
+            local ICM SPI + servo_bus path (while the gateway is ready).
+
+endmenu
