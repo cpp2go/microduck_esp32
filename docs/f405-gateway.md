@@ -1,6 +1,6 @@
 # F405 串口网关（P4 侧）
 
-ESP32-P4 经 UART 与 **STM32F405** 交换控制/反馈：F405 负责 ICM-42688、VL53 与宇树 S288；P4 负责视觉、语音与 INT8 策略。本仓只实现 **P4 接口骨架**（`components/f405_gateway`），不含 F405 固件。
+ESP32-P4 经 UART 与 **STM32F405** 交换控制/反馈：F405 负责 ICM-42688、VL53 与宇树 S288；P4 负责视觉、语音与 INT8 策略。本仓 **P4 接口骨架**在 `components/f405_gateway`；**F405 固件骨架**在 `firmware/f405_gateway/`（Makefile + 协议/S288/对 P4 UART，见该目录 README）。
 
 完整字段与接线见 Project 协议说明；此处摘要并对齐本仓 API。
 
@@ -59,5 +59,5 @@ g++ -std=c++20 -O2 -Wall -Wextra \
 
 ## 非目标
 
-- 不实现 F405 固件；不把 P4 直连 S288 / ICM / VL53 作为主路径。
+- 不把 P4 直连 S288 / ICM / VL53 作为主路径。
 - 不恢复/推进 SPI 比特流 S288 作为主路径。

@@ -1,0 +1,11 @@
+build/
+*.o
+*.elf
+*.bin
+*.hex
+*.map
+CubeMX/Drivers/
+CubeMX/Core/
+CubeMX/MDK-ARM/
+CubeMX/*.ioc
+!CubeMX/README.md
