@@ -1,35 +1,37 @@
-# microduck_esp32（P4 控制 + C5 无线，SDIO）
+# microduck_esp32（中文）
+
+[English README](README.md)
+
+嵌入式 Microduck：**ESP32-P4**（视觉 / 语音 / 板端策略）+ **STM32F405** 网关（S288 / IMU / 测距）+ **ESP32-C5** 无线；训练在 Linux。
 
 | 位置 | 职责 |
 |------|------|
-| Linux `microduck_rl` | 训练、ONNX 导出、bake（主机工具） |
-| **ESP32-P4** | **板端** 50 Hz INT8 策略、ICM-42688 SPI、飞特 1910 / 宇树 S288 闭环 |
-| **ESP32-C5** | esp_hosted **SDIO 从机**、WiFi、遥控 → P4 |
+| Linux [`microduck_rl`](../microduck_rl) | 训练、ONNX 导出、bake（仅此） |
+| **ESP32-P4**（本工程） | 50 Hz INT8 策略、ES8311+NS4150B、视觉总线、F405 UART 客户端 |
+| **STM32F405** 网关 | 宇树 S288、ICM-42688、VL53；经 UART 打包状态给 P4 |
+| **ESP32-C5** [`c5_wireless/`](c5_wireless/) | esp_hosted SDIO 从机、WiFi/遥控 → P4 `cmd_bus`（不写策略） |
 
-对齐基准是原版 [pollen-robotics/microduck](https://github.com/pollen-robotics/microduck) 的观测/控制契约；本板硬件为 **ICM-42688（SPI）+ 飞特 1910（STS）**，不是 XL330 / BMI270。说明见 [docs/architecture.md](docs/architecture.md)。
+观测/控制契约对齐原版 [pollen-robotics/microduck](https://github.com/pollen-robotics/microduck)（61D / 14D / 50 Hz）；硬件为 F405 上的 S288 + ICM-42688，不是 XL330 / `imu_to_dxl`。
 
-**P4↔C5 默认 SDIO**（esp_hosted peer-data）。
+## 协议与文档
 
-## P4 固件
+| 主题 | 位置 |
+|------|------|
+| P4 ↔ F405 UART 网关 | [docs/f405-gateway.md](docs/f405-gateway.md) |
+| F405 固件骨架 | [firmware/f405_gateway/](firmware/f405_gateway/) |
+| S288 PC 调试工具（CH347） | [`tools/s288_pc/`](tools/s288_pc/) · [docs/unitree-s288-pc-tool.md](docs/unitree-s288-pc-tool.md) |
+| 架构 / 音频 / ToF·语音 / 缺口 | [docs/architecture.md](docs/architecture.md) · [docs/es8311-audio.md](docs/es8311-audio.md) · [docs/tof-voice-control.md](docs/tof-voice-control.md) · [docs/gap-audit-vs-original.md](docs/gap-audit-vs-original.md) |
+
+半双工建议：经 **74LVC125**（3.3 V）缓冲；总线优先 **5 V 上拉**，若实测为 3.3 V 逻辑则改用匹配上拉。详见英文 README 与 F405 / PC 工具文档。
+
+## P4 快速开始
 
 ```bash
 idf.py set-target esp32p4
-idf.py menuconfig   # ICM-42688 SPI 引脚 + Feetech UART
+idf.py menuconfig   # 可选 F405 UART 网关、舵机/IMU 等
 idf.py build flash monitor
 ```
 
-## 真机闭环（舵机 + 观测）
+使能 `MICRODUCK_F405_GATEWAY_ENABLE` 时，50 Hz 环优先走网关 IMU/本体感觉与关节目标。Shell：`servo f405` · `policy …` · `sound …` · `vision …` · `tof …` · `voice …`。
 
-50 Hz：**SyncRead 飞特关节 → 组 61D 观测 → INT8 策略 → SyncWrite Goal Position**。
-
-| 配置 | menuconfig |
-|------|------------|
-| IMU | ICM-42688 SPI（SCLK/MOSI/MISO/CS） |
-| 舵机 | menuconfig 选 Feetech（1 Mbps）或 Unitree S288（6 Mbps）；见 [docs/unitree-s288.md](docs/unitree-s288.md) |
-| 动作 | `scatter` → `HOME + action × scale`（默认 0.9） |
-
-Shell：`servo stats` · `imu` · `sound …` · `vision …` · `tof status|inject` · `voice listen|inject|test`。
-
-声音：**ES8311 + NS4150B**（[docs/es8311-audio.md](docs/es8311-audio.md)）；距离/语音意图见 [docs/tof-voice-control.md](docs/tof-voice-control.md)。缺口见 [docs/gap-audit-vs-original.md](docs/gap-audit-vs-original.md)。
-
-**上电先** `policy test` **并在支架上确认** `servo off` 可用，再着地。
+**上电先** `policy test`，并在支架上确认 `servo off` 可用，再着地。

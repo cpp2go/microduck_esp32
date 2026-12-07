@@ -1,68 +1,100 @@
 # microduck_esp32
 
-Microduck 在嵌入式侧拆成两颗芯片 + Linux 训练：
+[中文说明](README_CN.md)
 
-- **Linux** — [`microduck_rl`](../microduck_rl)：训练与 ONNX 导出 / bake（仅此）
-- **ESP32-P4** — 本工程：**板端** 50 Hz INT8 策略、ICM-42688 SPI、飞特 1910 闭环
-- **ESP32-C5** — [`c5_wireless/`](c5_wireless/)：无线与遥控命令（不写策略）
+Embedded Microduck stack: **ESP32-P4** (vision / voice / on-device policy) + **STM32F405** gateway (S288 / IMU / ranging) + **ESP32-C5** wireless, with training on Linux.
 
-## 与原版 pollen-robotics/microduck 的对齐
+| Role | Where | Responsibility |
+|------|--------|----------------|
+| Train / bake | Linux [`microduck_rl`](../microduck_rl) | ONNX export and INT8 bake only |
+| Vision, voice, policy | **ESP32-P4** (this repo) | 50 Hz INT8 policy, audio (ES8311+NS4150B), vision bus, F405 UART client |
+| Actuators & sensors | **STM32F405** gateway | Unitree S288 bus, ICM-42688, VL53; packs status to P4 over UART |
+| Wireless / RC | [`c5_wireless/`](c5_wireless/) | esp_hosted SDIO slave → P4 `cmd_bus` (no policy) |
 
-对照真机路径 [`robotd` + `duck-control`](https://github.com/pollen-robotics/microduck)。本仓库硬件选型与原版不同，观测/控制契约对齐：
+Observation / control contract aligns with [pollen-robotics/microduck](https://github.com/pollen-robotics/microduck) (`robotd` + `duck-control`): **61D obs / 14D action / 50 Hz**. Hardware differs (S288 + ICM-42688 via F405, not XL330 / `imu_to_dxl`).
 
-| 项目 | 原版 | microduck_esp32 |
-|------|------|-----------------|
-| 控制频率 | 50 Hz | 50 Hz（core 1） |
-| 观测 / 动作 | 61D / 14D（嘴跳过） | 同布局 |
-| 舵机 | Dynamixel XL330 | **飞特 1910 STS**（默认）或 **宇树 S288** |
-| 关节读回 | SyncRead Present | SyncRead Pos+Speed @56 |
-| 位置编码 | `(2π·raw/4096)−π` | 相同（4096/圈，中位 2048） |
-| IMU | `imu_to_dxl` @200 | **ICM-42688 SPI** + Mahony |
-| 命令块 / EMA | body x/y/yaw=0；alpha=0.2 | 同 |
-| 推理 | 板载 Linux ONNX | **ESP32-P4 INT8 `duck_policy`** |
-| 声音 / 视觉 | WAV+aplay / mediad | **ES8311+NS4150B** PCM 银行+synth；emotion JSON；synthetic 帧总线 |
-| 技能 / 安全 | robotd control + fall/safety | **skills** 调度 bake 网；FallPredictor + clamp |
-| IMU 速率 | `imu_to_dxl` @200 | ICM SPI **200 Hz fast task** |
-| 距离 / 语音意图 | `tofd`+`autod` / 无 ASR | **ToF 8×8+门控**（可选 VL53L8CX ULD）；VAD+频带意图 |
+```
+Linux (microduck_rl) ── bake INT8 weights ──► ESP32-P4
+                                              │ 50 Hz policy, vision, voice
+                         UART (AA55 frames)   │
+ESP32-C5 (SDIO) ── cmd ──► P4 ◄──────────────► STM32F405
+                                              │ S288 @ 6 Mbps, ICM-42688, VL53
+```
 
-详见 [docs/architecture.md](docs/architecture.md)、[docs/es8311-audio.md](docs/es8311-audio.md)、[docs/vision-sound-port.md](docs/vision-sound-port.md)、[docs/gap-audit-vs-original.md](docs/gap-audit-vs-original.md)。
+When `MICRODUCK_F405_GATEWAY_ENABLE` is on, the 50 Hz loop prefers gateway IMU / proprioception and joint targets. Legacy on-P4 Feetech / local ICM paths remain available via menuconfig for bring-up.
 
-## 快速开始
+## Protocol & firmware docs
+
+| Topic | Location |
+|-------|----------|
+| P4 ↔ F405 UART gateway (API, framing, shell) | [docs/f405-gateway.md](docs/f405-gateway.md) |
+| F405 firmware skeleton (pins, 50 Hz loop, host tests) | [firmware/f405_gateway/](firmware/f405_gateway/) · [firmware/f405_gateway/README.md](firmware/f405_gateway/README.md) |
+| P4 gateway component | `components/f405_gateway/` |
+| Architecture / audio / ToF+voice / gap audit (Chinese) | [docs/architecture.md](docs/architecture.md) · [docs/es8311-audio.md](docs/es8311-audio.md) · [docs/tof-voice-control.md](docs/tof-voice-control.md) · [docs/gap-audit-vs-original.md](docs/gap-audit-vs-original.md) |
+
+Frame sketch: little-endian `AA 55` + `len` + `seq` + `cmd` + payload + CRC16-CCITT. Downlink `0x01` = joint targets; uplink `0x81` = IMU + range + joint feedback. Link timeout ~40 ms → safe stop.
+
+## PC tool (Unitree S288)
+
+Debug S288 / J288 from a PC over **CH347** UART (**6 Mbps 8N1**, pyserial) — not via the F405↔P4 link.
+
+- Code: [`tools/s288_pc/`](tools/s288_pc/)
+- Guide (Chinese): [docs/unitree-s288-pc-tool.md](docs/unitree-s288-pc-tool.md)
+- Firmware S288 notes (Chinese): [docs/unitree-s288.md](docs/unitree-s288.md)
+
+```bash
+python3 -m pip install -r tools/s288_pc/requirements.txt
+PYTHONPATH=tools python3 -m s288_pc --help
+PYTHONPATH=tools python3 -m unittest discover -s tools/s288_pc/tests -v
+```
+
+## Half-duplex bus buffering (S288)
+
+Single-wire TTL half-duplex at 6 Mbps. Recommended level path (F405 or CH347 at 3.3 V ↔ servo SIGNAL):
+
+- Buffer with **74LVC125** (`VCC = 3.3 V`, 5 V–tolerant inputs): one gate as open-drain TX (OE driven by UART TX, A tied to GND), another as RX clamp to 3.3 V.
+- Bus pull-up: prefer **~1 kΩ to 5 V** when the SIGNAL line is 5 V logic; if bench measurement shows a true **3.3 V** bus, use a matching 3.3 V pull-up instead — do not assume without measuring.
+- After each 20-byte TX, discard the TX echo, then read the 26-byte reply.
+
+See [firmware/f405_gateway/README.md](firmware/f405_gateway/README.md) and [docs/unitree-s288-pc-tool.md](docs/unitree-s288-pc-tool.md) for wiring detail. **Not yet validated on every target board** — confirm levels and drive type before load motion.
+
+## Quick start (ESP32-P4)
 
 ```bash
 idf.py set-target esp32p4
-idf.py menuconfig   # IMU SPI 引脚 + Feetech UART
+idf.py menuconfig   # IMU / servo / optional F405 UART gateway
 idf.py build flash monitor
 ```
 
-常用命令：`info` · `policy …` · `imu [fast]` · `servo …` · `sound …` · `skill …` · `emotion …` · `theremin …` · `posture` · `validate` · `vision …` · `tof …` · `voice …`
+Useful shell: `info` · `policy …` · `imu [fast]` · `servo …` · `servo f405` · `sound …` · `skill …` · `vision …` · `tof …` · `voice …`
 
-## 配置
-
-- **Microduck IMU (ICM-42688 SPI)** — Host / SCLK / MOSI / MISO / CS / Hz  
-  默认：SPI2，SCLK=9 MOSI=8 MISO=10 CS=11 @ 8 MHz
-- **Microduck servo bus** — 协议 Feetech 1910 / Unitree S288；UART、DIR、增益、action_scale / 低通（见 [docs/unitree-s288.md](docs/unitree-s288.md)）
-
-## 烘焙策略（主机工具 → 板端权重）
+Bake weights from host:
 
 ```bash
 python3 tools/bake_policies.py --dir /path/to/onnx --out-dir .
 idf.py build flash
-sh host_test/run.sh   # golden + obs 布局（不替代板端推理）
+sh host_test/run.sh   # includes f405_proto host tests
 ```
 
-## 目录
+F405 host-only smoke (no ARM toolchain):
 
-```
-components/duck_policy/   板端 INT8 推理
-components/imu/           ICM-42688 SPI
-components/servo_bus/     Feetech STS 或 Unitree S288
-components/cmd_bus/       命令块 + EMA
-components/sound/         ES8311 + NS4150B 播放 + 麦克风采集
-components/vision/        帧总线（synthetic；CSI 未接线）
-components/tof/           8×8 距离帧 + 避障门控
-components/voice/         麦侧关键词意图（非 ASR）
-main/main.cpp             50 Hz 环
+```bash
+cd firmware/f405_gateway && make test
 ```
 
+## Layout
 
+```
+components/duck_policy/     On-device INT8 inference
+components/f405_gateway/    P4 UART client to STM32F405
+components/imu/             ICM-42688 SPI (legacy / bring-up on P4)
+components/servo_bus/       Feetech STS or Unitree S288 (legacy on P4)
+components/sound/ vision/ tof/ voice/
+firmware/f405_gateway/      STM32F405 gateway firmware skeleton
+tools/s288_pc/              PC CH347 S288 debug CLI
+main/main.cpp               50 Hz control loop
+c5_wireless/                ESP32-C5 SDIO wireless
+docs/                       Design notes (mostly Chinese)
+```
+
+Power-on: run `policy test` and confirm `servo off` on a stand before free standing.
